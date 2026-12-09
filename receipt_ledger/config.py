@@ -39,6 +39,21 @@ class MerchantRule:
 
 
 @dataclass(frozen=True)
+class ExcludeRule:
+    """Wise の取引を ID 指定で仕訳から外すルール。
+
+    取引先名ではなく ID で指定するのは、同じ取引先でも資金の出どころで扱いが
+    変わるため。例: 日本の銀行口座から直接払い込んだ送金は銀行明細側で計上
+    済みなので Wise 側では外すが、同じ宛先でも Wise 残高から送った分は仕訳に
+    しなければ預け金残高が合わなくなる。除外した行は黙って消さず、reason を
+    付けて要手動リストに出す。
+    """
+
+    id: str  # Wise の ID 列 (例: TRANSFER-1234567890)
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class WiseConfig:
     """Wise 経路の仕訳の形。レシート経路とは貸方が別なので独立して持つ。
 
@@ -51,6 +66,7 @@ class WiseConfig:
     fee_account: str = "支払手数料"
     fee_sub_account: str = "Wise"
     merchants: tuple[MerchantRule, ...] = ()
+    excludes: tuple[ExcludeRule, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -181,6 +197,10 @@ def load_config(path: str | os.PathLike | None = None) -> Config:
                 summary=m.get("summary", ""),
             )
             for m in wise_data.get("merchants", [])
+        ),
+        excludes=tuple(
+            ExcludeRule(id=e["id"], reason=e.get("reason", ""))
+            for e in wise_data.get("excludes", [])
         ),
     )
 

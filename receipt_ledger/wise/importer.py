@@ -16,7 +16,7 @@ from ..config import Config
 from ..csvwriter import append_entries
 from . import ledger
 from .journal import WiseEntry, to_csv_entry, to_entries
-from .parse import Skipped, parse_file
+from .parse import Skipped, WiseTxn, parse_file
 
 CSV_PREFIX = "wise"
 
@@ -37,8 +37,28 @@ class ImportResult:
         return sum(e.credit_amount_jpy for e in self.written)
 
 
+def _apply_excludes(
+    txns: list[WiseTxn], config: Config
+) -> tuple[list[WiseTxn], list[Skipped]]:
+    """`[[wise.excludes]]` に挙げた取引を要手動リストへ回す。"""
+    reasons = {e.id.strip(): e.reason for e in config.wise.excludes if e.id.strip()}
+    kept: list[WiseTxn] = []
+    excluded: list[Skipped] = []
+    for t in txns:
+        if t.txn_id in reasons:
+            reason = reasons[t.txn_id] or "理由未記入"
+            excluded.append(
+                Skipped(t.txn_id, t.txn_date, t.merchant, f"除外設定 ({reason})")
+            )
+        else:
+            kept.append(t)
+    return kept, excluded
+
+
 def run(path: Path, config: Config, *, dry_run: bool = False) -> ImportResult:
     txns, skipped = parse_file(path)
+    txns, excluded = _apply_excludes(txns, config)
+    skipped = excluded + skipped
     entries = to_entries(txns, config)
 
     seen = ledger.imported_txn_ids(config.directories.csv)
