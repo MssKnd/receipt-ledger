@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from receipt_ledger.config import MerchantRule, WiseConfig
+from receipt_ledger.config import ExcludeRule, MerchantRule, WiseConfig
 from receipt_ledger.csvwriter import monthly_csv_path
 from receipt_ledger.wise import ledger
 from receipt_ledger.wise.importer import CSV_PREFIX, run
@@ -126,3 +126,20 @@ def test_totals(wise_config):
     result = run(FIXTURE, wise_config)
     assert result.total_jpy == sum(e.credit_amount_jpy for e in result.written)
     assert len(result.skipped) == 3
+
+
+def test_excluded_id_is_reported_not_written(wise_config):
+    cfg = replace(
+        wise_config,
+        wise=replace(
+            wise_config.wise,
+            excludes=(ExcludeRule(id="TRANSFER-2000000001", reason="銀行から直接送金"),),
+        ),
+    )
+    result = run(FIXTURE, cfg)
+    assert "TRANSFER-2000000001" not in {e.txn.txn_id for e in result.written}
+    hit = [s for s in result.skipped if s.txn_id == "TRANSFER-2000000001"]
+    assert len(hit) == 1
+    assert "銀行から直接送金" in hit[0].reason
+    # 他の取引は巻き込まない
+    assert "CARD_TRANSACTION-1000000001" in {e.txn.txn_id for e in result.written}
